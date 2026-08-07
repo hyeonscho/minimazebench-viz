@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MazeBench 도구 리그 — 에이전트 모드 run 뷰어</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23315991'/><rect x='5' y='5' width='6' height='6' fill='%236cd7ff'/></svg>">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1d212b; --line: #2a2f3a;
+    --ink: #e8e9ec; --ink2: #9aa1ad; --ink3: #6a7180;
+    --gem: #6cd7ff; --player: #5aa95c; --death: #ef4444;
+    --py: #c1a8ff; --seq: #e6c46a; --act: #8fd79a; --obs: #7fb3d5; --fail: #f0806a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; }
+  header { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+  header .toprow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+  header h1 { margin: 0; font-size: 17px; font-weight: 650; }
+  #runswitch { display: flex; gap: 6px; }
+  #runswitch button.active { background: var(--gem); color: #0b0d12; border-color: var(--gem); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--ink2); }
+  .chips b { color: var(--ink); font-weight: 600; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; }
+  .chip.warn { border-color: #6a3b30; background: #2a1c18; color: #f0a68f; }
+  button, select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: #4a5160; }
+
+  #claim { margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 12.5px;
+    background: #2a1c18; border: 1px solid #6a3b30; color: #ffd9cd; display: none; }
+  #claim b { color: #fff; }
+
+  header .subtitle { margin: 2px 0 8px; font-size: 12.5px; color: var(--ink2); }
+  #intro { margin-top: 8px; }
+  #intro summary { font-weight: 600; color: var(--gem); }
+  #intro .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--ink2); line-height: 1.65; }
+  #intro h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--ink); }
+  #intro table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  #intro td { border-top: 1px solid var(--line); padding: 4px 6px 4px 0; vertical-align: top; }
+  #intro td:first-child { font-family: "SF Mono", Consolas, monospace; white-space: nowrap; }
+  #intro code, #boardlegend code, .card code { background: var(--panel2); border-radius: 4px; padding: 0 4px; }
+  #intro b { color: var(--ink); }
+
+  #timeline { padding: 10px 20px 8px; border-bottom: 1px solid var(--line); }
+  #timeline .row { display: flex; align-items: center; gap: 10px; }
+  #calllabel { min-width: 210px; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; }
+  /* No gap and no min-width: terra has 1028 calls, and 2px of gap per call
+     used to force the whole page ~5000px wide. The strip now always fits. */
+  #calltrack { display: flex; gap: 0; height: 26px; margin-top: 8px; }
+  #calltrack .seg { border-radius: 2px; cursor: pointer; position: relative; opacity: .5; min-width: 0;
+    box-shadow: inset -1px 0 0 var(--bg); }
+  #calltrack .seg:hover { opacity: .85; }
+  #calltrack .seg.on { opacity: 1; outline: 1px solid #fff; outline-offset: -1px; z-index: 1; }
+  .t-python_exec { background: var(--py); } .t-maze_action_sequence { background: var(--seq); }
+  .t-maze_action { background: var(--act); } .t-maze_observe { background: var(--obs); }
+  .t-maze_start { background: var(--gem); } .seg.failed { background: var(--fail); }
+  #legend { display: flex; gap: 12px; font-size: 11px; color: var(--ink2); margin-top: 6px; flex-wrap: wrap; }
+  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+
+  /* The frame's own narration, between the scrubber and the scene: the command
+     this call is running, and what the agent said right before making it. The
+     whole transcript is still in the bottom fold; this is the one line of it
+     that belongs to where the scrubber is standing. */
+  #narration { padding: 9px 20px 10px; border-bottom: 1px solid var(--line);
+    background: var(--panel); display: grid; gap: 5px; }
+  #narwho { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; color: var(--ink2); }
+  #narwho .who { font: 650 12px/1.3 "SF Mono", Consolas, monospace; padding: 2px 8px;
+    border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); color: var(--ink); }
+  #narwho .doing { color: var(--ink); }
+  #narwho .doing b { font-family: "SF Mono", Consolas, monospace; color: var(--act); font-size: 13px; }
+  #narwho button { font-size: 11px; padding: 2px 8px; }
+  #narsay { font-size: 13px; line-height: 1.55; color: var(--ink); white-space: pre-wrap;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #narsay.open { display: block; max-height: 220px; overflow: auto; }
+  #narsay.stale { color: var(--ink3); }
+  #narthink { font-size: 12px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap;
+    max-height: 220px; overflow: auto; border-left: 2px solid var(--line); padding-left: 10px; }
+
+  /* Every command a maze_action_sequence actually sent, as text — the coloured
+     strip says how each one fared, this says what each one was. */
+  .cmds { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px;
+    max-height: 132px; overflow: auto; }
+  .cmds i { font: 11px/1.3 "SF Mono", Consolas, monospace; font-style: normal;
+    padding: 1px 5px; border-radius: 4px; cursor: pointer;
+    background: var(--panel2); color: var(--ink2); border: 1px solid transparent; }
+  .cmds i.k-block { color: var(--seq); } .cmds i.k-dead { color: var(--death); }
+  .cmds i.k-cam { color: var(--obs); }
+  .cmds i.cur { border-color: #fff; color: var(--ink); font-weight: 650; }
+
+  /* Three columns so the scene, what the agent saw, and what it was writing
+     are readable together without scrolling. */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+  /* Beside the call detail, on the same row: the agent's code as of the step
+     the scrubber is on, so the call, its actions and the program it was writing
+     read together. */
+  #filesview { padding: 12px 14px; min-width: 0; }
+  #filestitle { margin: 0 0 8px; font-size: 12px; color: var(--ink2); font-weight: 600; }
+  #filetabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px;
+    max-height: 84px; overflow-y: auto; }
+  #filetabs button { font: 11px/1.3 "SF Mono", Consolas, monospace; padding: 3px 8px; }
+  #filetabs button.on { background: var(--py); color: #0b0d12; border-color: var(--py); font-weight: 650; }
+  #filemeta { font-size: 11.5px; color: var(--ink2); margin-bottom: 6px; }
+  #filemeta a { color: var(--gem); cursor: pointer; text-decoration: underline dotted; }
+  #filebody { margin: 0; background: #05070a; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; font: 11px/1.45 "SF Mono", Consolas, monospace; white-space: pre;
+    overflow: auto; max-height: 420px; min-height: 300px; color: var(--ink); }
+  /* The diff, coloured the way a code review is. Each line also carries its own
+     +/- mark, so the two are still told apart in greyscale and by a reader who
+     cannot separate the two hues. */
+  #filebody .d-add { display: block; background: #0d2f1c; color: #b6f0c8; }
+  #filebody .d-del { display: block; background: #3a1418; color: #f7b4ae; }
+  #filebody .d-ctx { display: block; color: var(--ink2); }
+  #filebody .d-skip { display: block; color: #5a6672; background: #0a0e14;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  #filebody .mark { display: inline-block; width: 1.2em; opacity: .8; }
+  #fileview { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+  #fileview button { font: 10.5px/1 "SF Mono", Consolas, monospace; padding: 3px 7px;
+    border-radius: 5px; border: 1px solid var(--line); background: transparent;
+    color: var(--ink2); cursor: pointer; }
+  #fileview button.on { background: var(--ink2); color: #05070a; border-color: var(--ink2); }
+  #filemeta .plus { color: #7ee2a0; } #filemeta .minus { color: #f0806a; }
+  #view3d { position: relative; min-height: 340px; border-right: 1px solid var(--line); }
+  #view3d canvas { display: block; }
+  #camhud { position: absolute; top: 10px; left: 10px; }
+  #right { padding: 12px 14px; min-width: 0; border-right: 1px solid var(--line); }
+  #metaline { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--ink2);
+    margin-bottom: 8px; align-items: center; }
+  .badge { border-radius: 6px; padding: 2px 8px; font-weight: 600; font-size: 12px; }
+  .b-move { background: #24402a; color: #8fd79a; } .b-block { background: #453a1e; color: #e6c46a; }
+  .b-dead { background: #4a1f1f; color: #ff9a9a; } .b-meta { background: #2b2440; color: #c1a8ff; }
+  .b-obs { background: #1e3048; color: #9cc4f0; } .b-fail { background: #45231e; color: #f0a68f; }
+  #board { background: #05070a; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; overflow-x: auto; min-height: 120px; }
+  #board pre { margin: 0; font: 7.5px/1.02 "SF Mono", Consolas, monospace; }
+  #board .P { outline: 1px solid #fff; }
+  #board .sentence { font: 13px/1.6 inherit; color: var(--ink2); }
+  #boardlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px;
+    font-size: 11px; color: var(--ink2); }
+  #boardlegend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px;
+    margin-right: 4px; vertical-align: -1px; border: 1px solid var(--line); }
+  #boardlegend .glyphs { font-family: "SF Mono", Consolas, monospace; color: var(--ink3); }
+
+  /* one cell per action of a maze_action_sequence: where the route ran, stalled, died */
+  .stepstrip { display: flex; gap: 0; height: 12px; margin-top: 8px; border-radius: 3px; overflow: hidden; }
+  .stepstrip i { flex: 1 1 0; min-width: 0; cursor: pointer; opacity: .75; }
+  .stepstrip i:hover { opacity: 1; }
+  .stepstrip i.cur { opacity: 1; outline: 1px solid #fff; outline-offset: -1px; z-index: 1; }
+  .s-move { background: var(--act); } .s-block { background: var(--seq); }
+  .s-dead { background: var(--death); } .s-cam { background: var(--obs); }
+
+  /* Same column split as main: call detail under the 3D, files under the board. */
+  #bottom { border-top: 1px solid var(--line); padding: 12px 20px 24px; display: grid; gap: 10px; }
+  #bottomleft { display: grid; gap: 10px; min-width: 0; }
+  #folds { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+  #marks { position: relative; height: 13px; margin-top: 2px; }
+  #marks b { position: absolute; top: 0; width: 0; height: 0; cursor: pointer;
+    border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 8px solid;
+    transform: translateX(-50%); }
+  .m-dead { border-top-color: var(--death); } .m-room { border-top-color: var(--gem); }
+  .m-fail { border-top-color: var(--fail); }
+  .story { max-height: 340px; overflow: auto; display: grid; gap: 6px; margin-top: 8px; }
+  .story div { font-size: 12.5px; line-height: 1.5; }
+  .story a { color: var(--gem); cursor: pointer; text-decoration: none; font-family: "SF Mono", monospace; }
+  .stats { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; font-size: 12.5px;
+    margin-top: 8px; color: var(--ink2); }
+  .stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  #callhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #callhead .name { font: 650 14px/1.3 "SF Mono", Consolas, monospace; padding: 4px 10px;
+    border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+  #sub { display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
+  #sub input[type=range] { width: 260px; accent-color: var(--seq); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 12px; color: var(--ink2); font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+  pre.code { margin: 0; font: 11px/1.4 "SF Mono", Consolas, monospace; white-space: pre-wrap;
+    overflow-wrap: anywhere; max-height: 300px; overflow: auto; color: var(--ink); }
+  .prose { font: 13px/1.6 inherit; color: var(--ink); white-space: pre-wrap; max-height: 260px; overflow: auto; }
+  .muted { color: var(--ink3); }
+  .lineage { font-size: 12px; color: var(--ink2); }
+  .lineage a { color: var(--gem); cursor: pointer; text-decoration: underline dotted; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  details summary { cursor: pointer; color: var(--ink2); font-size: 13px; }
+  details pre { margin: 8px 0 0; font: 11px/1.35 "SF Mono", Consolas, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; }
+  @media (max-width: 1200px) { main { grid-template-columns: 1fr; } .grid2 { grid-template-columns: 1fr; }
+    #right { border-right: 0; }
+    #view3d { border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="toprow">
+    <h1>MazeBench 도구 리그 — 에이전트 모드</h1>
+    <div id="runswitch"></div>
+  </div>
+  <div class="subtitle">AI 에이전트(OpenAI codex CLI)가 사람 개입 없이, 아래 5개 도구만 불러가며
+    3D 격자 미로를 플레이한 기록입니다. 모든 도구 호출은 에이전트가 스스로 결정했습니다.</div>
+  <div class="chips" id="chips"></div>
+  <details id="intro">
+    <summary>❓ 처음이라면 — 이 화면 읽는 법</summary>
+    <div class="cols">
+      <div>
+        <h4>MazeBench가 뭔가요?</h4>
+        16×16타일짜리 방 <b><span data-sum="roomsTotal">256</span>개</b>가 격자로 이어진 3D 미로 게임입니다.
+        방 사이를 오가며 흩어진 보석 💎 <b><span data-sum="gemsTotal">88</span>개</b>를 모으는 것이 목표이고,
+        점수는 모은 보석 수로 매겨집니다. 에이전트에게는 총
+        <b><span data-sum="budget">1000</span>번의 행동 예산</b>이 주어집니다.
+        <b>이 run은 보석을 <span data-sum="gems">0</span>개 모았습니다</b> — 위의 칩 줄이 최종 성적표입니다.
+        <h4 style="margin-top:10px">플레이한 건 누구인가요?</h4>
+        시판 CLI 에이전트(OpenAI codex, 모델 <b><span data-sum="model"></span></b>)입니다.
+        공식 런처가 게임을 MCP 도구 형태로 건네주면, 에이전트가 어떤 도구를 언제 어떤 인자로
+        부를지 전부 혼자 결정합니다. 사람은 한 번도 개입하지 않았습니다.
+      </div>
+      <div>
+        <h4>에이전트가 쓸 수 있는 도구 5개</h4>
+        <table>
+          <tr><td>maze_start</td><td>게임을 시작하고 첫 관측(ascii 보드)을 받는다. 인자 없음 — run당 맨 처음 1회.</td></tr>
+          <tr><td>maze_observe</td><td>행동 없이 현재 보드를 다시 관측한다. 인자 없음.</td></tr>
+          <tr><td>maze_action</td><td>명령 하나를 실행한다. 인자 <code>action</code>: <code>up/down/left/right</code>(이동),
+            <code>rotate camera …</code>(시점 회전), <code>undo</code>, <code>reset</code>,
+            <code>go to level X Y</code>(이미 가 본 방으로 순간이동), <code>quit</code>.</td></tr>
+          <tr><td>maze_action_sequence</td><td>워크스페이스 파일(주로 <code>route.json</code>)에 적어 둔
+            명령 목록을 한 번에 실행한다. 인자 <code>route_file</code>. 수백 수짜리 경로도 이 한 호출로 나간다.</td></tr>
+          <tr><td>python_exec</td><td>격리된 워크스페이스에서 파이썬 코드를 돌린다(인자 <code>code</code>).
+            보드를 파싱하고 경로를 계산해 <code>route.json</code>을 만드는 데 썼다. 보드는 건드리지 못한다.</td></tr>
+        </table>
+      </div>
+      <div>
+        <h4>ascii 보드 읽는 법 (오른쪽 패널)</h4>
+        에이전트가 실제로 받은 관측과 같은 형식의 문자 그림입니다. 확대 렌더라
+        <b>타일 하나가 가로 4글자 × 세로 약 3줄</b>을 차지하고, 같은 색이면 같은 종류입니다
+        (대·소문자, 숫자·기호는 높이 표현이나 개체 구분용 변형). 흰 테두리가 쳐진
+        <code>P</code>가 플레이어입니다. 보드 아래의 범례가 지금 화면에 나온 글자들의 뜻입니다.
+        <h4 style="margin-top:10px">화면 구성</h4>
+        가로 띠의 칸 하나 = 도구 호출 1회(색 = 도구 종류, 너비 = 그 호출이 만든 행동 수).
+        칸을 고르면 왼쪽 3D 재구성과 오른쪽 보드가 그 시점으로 이동합니다. 띠 바로 아래
+        <b>해설 줄</b>에 지금 프레임에서 실행 중인 명령과, 에이전트가 그 호출을 하기 직전에
+        한 말이 나옵니다. 호출의 인자·결과·실행한 코드는 화면 아래쪽에 있고, 한 호출이 여러
+        행동을 만들면 "이 호출 안의 액션" 슬라이더로 한 수씩 되짚을 수 있습니다.
+      </div>
+    </div>
+  </details>
+  <div id="claim"></div>
+</header>
+
+<div id="timeline">
+  <div class="row">
+    <button id="prev">◀</button>
+    <button id="play">▶ 재생</button>
+    <select id="speed"><option value="700">1×</option><option value="300">2×</option><option value="90" selected>빠르게</option></select>
+    <button id="next">▶</button>
+    <span id="calllabel"></span>
+    <input type="range" id="callslider" min="0" value="0" style="flex:1; accent-color: var(--gem)">
+  </div>
+  <div id="calltrack"></div>
+  <div id="marks"></div>
+  <div id="legend">
+    <span title="격리 워크스페이스에서 파이썬 실행 — 보드 파싱·경로 계산용. 보드는 건드리지 못한다.">
+      <i class="t-python_exec"></i>python_exec (코드 실행)</span>
+    <span title="route.json에 적어 둔 명령 목록을 한 번에 실행 — 수백 수짜리 경로가 이 한 호출로 나간다.">
+      <i class="t-maze_action_sequence"></i>maze_action_sequence (경로 일괄 실행)</span>
+    <span title="명령 하나 실행: up/down/left/right 이동, rotate camera(시점 회전), undo, reset, go to level X Y(방문한 방으로 순간이동), quit">
+      <i class="t-maze_action"></i>maze_action (한 수)</span>
+    <span title="행동 없이 현재 보드를 다시 관측"><i class="t-maze_observe"></i>maze_observe (관측)</span>
+    <span title="게임 시작 + 첫 관측 — run당 1회"><i class="t-maze_start"></i>maze_start</span>
+    <span title="엔진이 거부해 보드에 닿지 못한 호출 — 아래에 거부된 인자와 오류가 나온다">
+      <i style="background:var(--fail)"></i>거부/실패</span>
+    <span class="muted">칸 너비 = 그 호출이 만든 액션 수 · 칸에 마우스를 올리면 설명</span>
+  </div>
+</div>
+
+<div id="narration">
+  <div id="narwho"></div>
+  <div id="narsay"></div>
+  <div id="narthink" style="display:none"></div>
+</div>
+
+<main>
+  <div id="view3d"><div id="camhud"><button id="cammode">카메라: 에이전트 시점</button></div></div>
+  <div id="right">
+    <div id="metaline"></div>
+    <div id="board"><pre id="boardpre"></pre></div>
+    <div id="boardlegend"></div>
+  </div>
+  <!-- Third column: the agent's code as of this same step, and what this edit
+       changed about it. -->
+  <div id="filesview">
+    <div id="filestitle"></div>
+    <div id="filetabs"></div>
+    <div id="filemeta"></div>
+    <pre id="filebody"></pre>
+  </div>
+</main>
+
+<div id="bottom">
+  <div id="bottomleft">
+    <div id="callhead">
+      <span class="name" id="callname"></span>
+      <span id="callbadges"></span>
+      <span id="sub">
+        <span>이 호출 안의 액션</span>
+        <input type="range" id="subslider" min="0" value="0">
+        <span id="sublabel"></span>
+      </span>
+    </div>
+    <div id="calldetail"></div>
+  </div>
+  <div id="folds">
+    <details><summary>에이전트가 한 말 — 전체 기록 (프레임별로 보려면 위 해설 줄)</summary><div class="story" id="story"></div></details>
+    <details><summary>이 run이 쓴 것 — 토큰과 시간</summary><div class="stats" id="stats"></div></details>
+    <details><summary>공식 프롬프트 (에이전트가 읽은 지시문 전문)</summary>
+      <pre id="prompt"></pre>
+      <details><summary>실행 명령 원문 (codex 플래그 — 읽을 필요는 없다)</summary><pre id="argv"></pre></details>
+    </details>
+  </div>
+</div>
+
+<script src="./run_luna_max_768_seed0_seed0.js"></script>
+<script src="./run_terra_max_768_seed0_sealed_seed0.js"></script>
+<script type="module">
+import * as THREE from "./three.module.min.js";
+
+const RUNS = window.MAZE_RUNS || [];
+const PITCH_TILT = Math.atan2(1, 3);
+// The agent's camera carries a pitch as well as a yaw, and `rotate camera
+// up/down` is what moves it: `top` looks straight down, `side` looks along the
+// board. Tilt here is measured from the vertical, so the five official views
+// map onto the range the free camera already allows (0.06 keeps `top` off the
+// gimbal, 1.45 is the drag clamp).
+const VIEW_TILT = {
+  "top": 0.06, "top-diagonal": 0.42, "diagonal": 0.78, "side-diagonal": 1.12, "side": 1.45,
+};
+function viewOf(action) {
+  return (action && action.meta && action.meta["Current view"]) || "";
+}
+const TYPE_COLORS = {
+  floor: "#d6bd94", exit: "#d6bd94", floating_floor: "#d6bd94", orange_button: "#d6bd94",
+  ice: "#a9d6f4", ice_block: "#a9d6f4", ice_slope: "#a9d6f4",
+  wall: "#23262c", orange_wall: "#b85f16", player_gate: "#c75652", player_lift: "#8a63d2",
+  shrub: "#476b35", tree: "#2f7d3f", box: "#2a2d33", clone: "#b59a2a",
+  gem: "#6cd7ff", player: "#5aa95c", puncher: "#ef4444",
+  weightless_box: "#315991", block_asset: "#5b2f14",
+};
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+// What each ascii-board color means, for the newcomer legend under the board.
+const COLOR_NAMES = {
+  "#d6bd94": "바닥", "#a9d6f4": "얼음", "#23262c": "벽", "#b85f16": "주황 벽/버튼",
+  "#c75652": "게이트", "#8a63d2": "리프트", "#476b35": "관목", "#2f7d3f": "나무",
+  "#2a2d33": "상자", "#b59a2a": "클론", "#6cd7ff": "보석 💎", "#5aa95c": "플레이어",
+  "#ef4444": "펀처 (닿으면 사망)", "#315991": "무중력 상자 (밀 수 있음)", "#5b2f14": "블록",
+};
+
+let RUN = RUNS[0];
+let ci = 0;   // tool call index — the primary clock
+let ai = 0;   // action index inside that call
+
+const call = () => RUN.calls[ci];
+// A call that moved nothing (python, observe) leaves the board where the last
+// acting call left it, so the scene never jumps back to the start.
+function actionForView() {
+  const c = call();
+  if (c.actions.length) return RUN.actions[c.actions[Math.min(ai, c.actions.length - 1)]];
+  for (let i = ci - 1; i >= 0; i--) {
+    const prev = RUN.calls[i];
+    if (prev.actions.length) return RUN.actions[prev.actions[prev.actions.length - 1]];
+  }
+  return null;
+}
+
+// ---------- 3D (same reconstruction as the standard-track viewer) ----------
+const wrap = document.getElementById("view3d");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#0b0d12");
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+wrap.appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(10, 30, 6);
+scene.add(sun);
+
+const mats = {};
+const matFor = (type) => mats[type] ??= new THREE.MeshLambertMaterial({ color: TYPE_COLORS[type] || "#888" });
+const cube = new THREE.BoxGeometry(1, 1, 1);
+const slab = new THREE.BoxGeometry(1, 0.35, 1);
+const terrainGroup = new THREE.Group();
+const actorGroup = new THREE.Group();
+scene.add(terrainGroup, actorGroup);
+let actorMeshes = [], W = 16, H = 16, currentRoom = null, currentSig = null;
+
+function buildTerrain(levelState) {
+  terrainGroup.clear();
+  W = levelState.width; H = levelState.height;
+  levelState.terrain.forEach((row, y) => row.forEach((cell, x) => {
+    (cell.layers || []).forEach((layer) => {
+      const isSurface = ["floor", "ice", "exit"].includes(layer.type) && layer.elevation === 0;
+      const mesh = new THREE.Mesh(isSurface ? slab : cube, matFor(layer.type));
+      mesh.position.set(x + 0.5, isSurface ? -0.225 : layer.elevation + 0.5, y + 0.5);
+      if (layer.type === "wall") {
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube),
+          new THREE.LineBasicMaterial({ color: "#3a4150" })));
+      }
+      terrainGroup.add(mesh);
+    });
+  }));
+}
+function buildActors(roster) {
+  actorGroup.clear();
+  actorMeshes = roster.map((a) => {
+    let mesh;
+    if (a.type === "gem") {
+      mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.3),
+        new THREE.MeshLambertMaterial({ color: TYPE_COLORS.gem, emissive: "#1d6b8a" }));
+    } else if (a.type === "player") {
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.95, 0.66),
+        new THREE.MeshLambertMaterial({ color: TYPE_COLORS.player, transparent: true }));
+    } else {
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.86, 0.86), matFor(a.type).clone());
+    }
+    mesh.userData = a;
+    actorGroup.add(mesh);
+    return mesh;
+  });
+}
+function applyActors(actors) {
+  const sig = actors.map((a) => a[0]).join(",");
+  if (sig !== currentSig) { currentSig = sig; buildActors(actors.map((a) => ({ type: a[0] }))); }
+  actors.forEach(([, x, y, elev, removed], i) => {
+    const mesh = actorMeshes[i]; if (!mesh) return;
+    const a = mesh.userData;
+    if (a.type === "player") {
+      mesh.material.opacity = removed ? 0.35 : 1;
+      mesh.material.color.set(removed ? "#ef4444" : TYPE_COLORS.player);
+      mesh.visible = true;
+      mesh.position.set(x + 0.5, elev + 0.475, y + 0.5);
+    } else {
+      mesh.visible = !removed;
+      mesh.position.set(x + 0.5, elev + (a.type === "gem" ? 0.45 : 0.43), y + 0.5);
+    }
+  });
+}
+
+let camMode = "agent";
+const cam = { az: 0, tilt: PITCH_TILT, dist: 26 };
+const target = { az: 0, tilt: PITCH_TILT, dist: 26 };
+function placeCamera() {
+  const cx = W / 2, cz = H / 2, d = cam.dist, tl = cam.tilt, az = cam.az;
+  camera.position.set(cx + Math.sin(az) * Math.sin(tl) * d, Math.cos(tl) * d, cz + Math.cos(az) * Math.sin(tl) * d);
+  camera.lookAt(cx, 0, cz);
+}
+const modeBtn = document.getElementById("cammode");
+function setCamMode(mode) {
+  camMode = mode;
+  modeBtn.textContent = mode === "agent" ? "카메라: 에이전트 시점" : "카메라: 자유 시점 (클릭=복귀)";
+}
+modeBtn.onclick = () => { setCamMode(camMode === "agent" ? "free" : "agent"); syncCam(); };
+let dragging = false, px = 0, py = 0;
+renderer.domElement.addEventListener("pointerdown", (e) => { dragging = true; px = e.clientX; py = e.clientY; });
+window.addEventListener("pointerup", () => dragging = false);
+window.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  setCamMode("free");
+  target.az -= (e.clientX - px) * 0.008;
+  target.tilt = Math.min(1.45, Math.max(0.1, target.tilt + (e.clientY - py) * 0.005));
+  px = e.clientX; py = e.clientY;
+});
+renderer.domElement.addEventListener("wheel", (e) => {
+  e.preventDefault(); setCamMode("free");
+  target.dist = Math.min(60, Math.max(8, target.dist + e.deltaY * 0.03));
+}, { passive: false });
+function syncCam() {
+  if (camMode !== "agent") return;
+  const a = actionForView();
+  const desired = ((a && a.yaw) || 0) * Math.PI / 2;
+  const TAU = Math.PI * 2;
+  target.az = cam.az + (((desired - cam.az) % TAU + TAU + Math.PI) % TAU - Math.PI);
+  const tilt = VIEW_TILT[viewOf(a)];
+  target.tilt = tilt === undefined ? PITCH_TILT : tilt;
+  target.dist = 26;
+}
+function resize() {
+  const w = wrap.clientWidth, h = Math.max(300, Math.min(430, window.innerHeight - 520));
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+(function loop() {
+  requestAnimationFrame(loop);
+  cam.az += (target.az - cam.az) * 0.15;
+  cam.tilt += (target.tilt - cam.tilt) * 0.15;
+  cam.dist += (target.dist - cam.dist) * 0.15;
+  placeCamera();
+  renderer.render(scene, camera);
+})();
+
+// ---------- board ----------
+const boardPre = document.getElementById("boardpre");
+function paintBoard(text, note) {
+  if (!text) { boardPre.innerHTML = `<span class="sentence">${esc(note || "아직 첫 액션 전")}</span>`; return; }
+  const pal = RUN.palette || {};
+  boardPre.innerHTML = text.split("\n").map((line) =>
+    Array.from(line).map((ch) => {
+      if (ch === " ") return " ";
+      const cls = ch === "P" ? ' class="P"' : "";
+      return `<span${cls} style="color:${pal[ch] || "#8a90a0"}">${esc(ch)}</span>`;
+    }).join("")).join("\n");
+}
+
+// ---------- panels ----------
+const chips = document.getElementById("chips");
+const claim = document.getElementById("claim");
+const track = document.getElementById("calltrack");
+const slider = document.getElementById("callslider");
+const subWrap = document.getElementById("sub");
+const subSlider = document.getElementById("subslider");
+const subLabel = document.getElementById("sublabel");
+
+function renderChips() {
+  const s = RUN.summary;
+  chips.innerHTML = [
+    `모델 <b>${esc(s.model)}</b> · effort ${esc(s.reasoning)}`,
+    `액션 <b>${s.actions}</b> / 예산 ${s.budget}`,
+    `툴콜 <b>${s.toolCalls}</b>`,
+    `💎 <b>${s.gems}</b> / ${s.gemsTotal}`,
+    `방 <b>${s.rooms}</b> / ${s.roomsTotal}`,
+    `밟은 타일 ${s.tiles}`,
+    `블록 밀기 ${s.pushes} (새 위치 ${s.novel})`,
+    `reward <b>${Number(s.reward).toFixed(2)}</b>`,
+    `샌드박스 ${esc(s.sandbox)}`,
+  ].map((h) => `<span class="chip">${h}</span>`).join("") +
+    `<span class="chip warn">방 전이 <b>${s.transitions}</b> · 막힌 이동 ${s.blocked}</span>`;
+  const last = [...RUN.calls].reverse().find((c) => (c.says || []).length);
+  const said = last ? last.says[last.says.length - 1] : "";
+  if (said && RUN.summary.transitions === 0) {
+    claim.style.display = "block";
+    claim.innerHTML = `<b>에이전트의 최종 보고</b> — “${esc(said)}”<br>` +
+      `<b>스코어카드</b> — 방 전이 <b>0</b>회, 방문한 방 ${RUN.summary.rooms}개. ` +
+      `다리를 건넜다고 말하지만 방을 바꾼 적은 없다.`;
+  } else { claim.style.display = "none"; }
+}
+
+function renderTrack() {
+  track.innerHTML = "";
+  RUN.calls.forEach((c, i) => {
+    const seg = document.createElement("div");
+    seg.className = `seg t-${c.tool}` + (c.failed ? " failed" : "") + (i === ci ? " on" : "");
+    // Every call keeps a clickable base width; the extra is proportional to the
+    // actions it produced, so a 282-action sequence reads as the slab it is.
+    seg.style.flex = `${1 + c.actions.length} 1 0`;
+    seg.title = `#${i} ${c.tool}${c.actions.length ? ` · 액션 ${c.actions.length}` : ""}${c.failed ? " · 거부됨" : ""}`;
+    seg.onclick = () => { ci = i; ai = 0; render(); };
+    track.appendChild(seg);
+  });
+}
+
+function badge(text, cls, title) {
+  return `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
+}
+
+const MOVES = ["up", "down", "left", "right"];
+// One cell per action of this call: did the step land, hit a wall, or kill the player.
+function stepStrip(c) {
+  if (c.actions.length < 2) return "";
+  const cur = Math.min(ai, c.actions.length - 1);
+  const cells = c.actions.map((t, j) => {
+    const a = RUN.actions[t];
+    const cls = a.dead ? "s-dead"
+      : !MOVES.includes(a.command) ? "s-cam"
+      : a.moved ? "s-move" : "s-block";
+    const tag = a.dead ? " · 사망" : !MOVES.includes(a.command) ? "" : a.moved ? " · 이동" : " · 막힘";
+    return `<i class="${cls}${j === cur ? " cur" : ""}" data-sub="${j}" title="${j + 1}수: ${esc(a.command)}${tag}"></i>`;
+  }).join("");
+  return `<div class="stepstrip">${cells}</div>
+    <div class="lineage">위 띠의 한 칸 = 한 수 (클릭하면 그 수로 이동) —
+      <span style="color:var(--act)">■ 이동</span>
+      <span style="color:var(--seq)">■ 벽에 막힘</span>
+      <span style="color:var(--obs)">■ 카메라/기타</span>
+      <span style="color:var(--death)">■ 사망</span></div>`;
+}
+
+// ---------- the narration bar: this frame's command, and the words for it ----------
+// codex says what it is about to do and then does it, so a call's `says` are the
+// sentences that announced it. Showing them here, one call at a time, is the
+// point: the bottom fold still holds the whole transcript, but a transcript is
+// not an answer to "what is happening in the frame I am looking at".
+const narWho = document.getElementById("narwho");
+const narSay = document.getElementById("narsay");
+const narThink = document.getElementById("narthink");
+let narOpen = false, narThinkOpen = false;
+
+function doingNow(c) {
+  if (c.failed) return `엔진이 거부 — <b>아무 일도 일어나지 않았다</b>`;
+  if (c.tool === "python_exec") {
+    return `코드 실행 <b>${(c.py ? c.py.code.length : 0).toLocaleString()}자</b>`;
+  }
+  if (c.tool === "maze_observe" || c.tool === "maze_start") return `관측만 — <b>보드는 그대로</b>`;
+  if (!c.actions.length) return "";
+  const a = RUN.actions[c.actions[Math.min(ai, c.actions.length - 1)]];
+  const how = a.dead ? " · 사망" : !MOVES.includes(a.command) ? "" : a.moved ? " · 이동" : " · 벽에 막힘";
+  const where = c.actions.length > 1
+    ? ` <span class="muted">(이 호출의 ${Math.min(ai, c.actions.length - 1) + 1} / ${c.actions.length}수)</span>` : "";
+  return `지금 수행 <b>${esc(a.command)}</b>${how}${where}`;
+}
+
+function renderNarration() {
+  const c = call();
+  // A call the agent made without speaking still has a "why": the last thing it
+  // said. That is shown greyed and labelled, never passed off as this call's.
+  let source = c, stale = false;
+  if (!(c.says || []).length) {
+    for (let i = ci - 1; i >= 0; i--) {
+      if ((RUN.calls[i].says || []).length) { source = RUN.calls[i]; stale = true; break; }
+    }
+  }
+  const said = (source.says || []).join("\n\n");
+  const thinks = (c.thinks || []).join("\n\n");
+  narWho.innerHTML = [
+    `<span class="who">#${c.i} ${esc(c.tool)}</span>`,
+    `<span class="doing">${doingNow(c)}</span>`,
+    said ? `<button data-nar="more">${narOpen ? "접기" : "발언 전문"}</button>` : "",
+    thinks ? `<button data-nar="think" title="codex가 남긴 요약본이다 — 원문 CoT는 OpenAI가 암호화해 비공개">` +
+      `사고 요약 ${c.thinks.length}건 ${narThinkOpen ? "▴" : "▾"}</button>` : "",
+  ].join("");
+  narSay.className = said && !stale ? (narOpen ? "open" : "") : (narOpen ? "open stale" : "stale");
+  narSay.textContent = !said ? "(이 시점까지 기록된 발언이 없다)"
+    : stale ? `이 호출 직전에는 말이 없다 — #${source.i}에서 한 말: ${said}` : said;
+  narThink.style.display = thinks && narThinkOpen ? "block" : "none";
+  narThink.textContent = thinks;
+  narWho.querySelectorAll("[data-nar]").forEach((el) => {
+    el.onclick = () => {
+      if (el.dataset.nar === "more") narOpen = !narOpen; else narThinkOpen = !narThinkOpen;
+      renderNarration();
+    };
+  });
+}
+
+// The literal command list a sequence sent, coloured by what became of each.
+function commandList(c) {
+  if (c.actions.length < 2) return "";
+  const cur = Math.min(ai, c.actions.length - 1);
+  const cells = c.actions.map((t, j) => {
+    const a = RUN.actions[t];
+    const cls = a.dead ? "k-dead" : !MOVES.includes(a.command) ? "k-cam"
+      : a.moved ? "" : "k-block";
+    const tag = a.dead ? "사망" : !MOVES.includes(a.command) ? "카메라/기타"
+      : a.moved ? "이동" : "벽에 막힘";
+    return `<i class="${cls}${j === cur ? " cur" : ""}" data-sub="${j}" ` +
+      `title="${j + 1}수 · ${esc(a.command)} · ${tag}">${esc(a.command)}</i>`;
+  }).join("");
+  return `<div class="lineage" style="margin-top:8px">보낸 명령 ${c.actions.length}개 (클릭하면 그 수로 이동)</div>
+    <div class="cmds">${cells}</div>`;
+}
+
+function renderDetail() {
+  const c = call();
+  const argHint = c.tool === "maze_action" && c.args ? `("${c.args.action}")`
+    : c.tool === "maze_action_sequence" && (c.args || {}).route_file ? `(${c.args.route_file})` : "";
+  document.getElementById("callname").textContent = `#${c.i}  ${c.tool}${argHint}`;
+  const badges = [];
+  if (c.failed) badges.push(badge("엔진이 거부", "b-fail", "이 호출은 엔진이 거부해 보드에 닿지 못했다"));
+  if (c.actions.length) badges.push(badge(`액션 ${c.actions.length}`, "b-move", "이 호출이 보드에 만든 행동 수"));
+  if (c.ms != null) badges.push(badge(`실행 ${c.ms}ms`, "b-meta", "MCP 서버가 이 호출을 처리한 시간"));
+  const prevAt = ci > 0 ? RUN.calls[ci - 1].at : "";
+  if (prevAt && c.at) {
+    const gap = (Date.parse(c.at) - Date.parse(prevAt)) / 1000;
+    if (gap > 0) badges.push(badge(`직전 호출 후 +${gap >= 10 ? Math.round(gap) : gap.toFixed(1)}s`, "b-obs",
+      "직전 도구 호출이 끝나고 이 호출의 결과가 기록되기까지 — 모델이 생각하고 다음 호출을 결정하는 시간 포함"));
+  }
+  if (c.seq && c.seq.stopReason) {
+    badges.push(c.seq.stopReason === "completed"
+      ? badge("경로 끝까지 실행", "b-move")
+      : badge(`중단 사유: ${c.seq.stopReason}`,
+          c.seq.stopReason === "player_dead" ? "b-dead" : "b-meta"));
+  }
+  document.getElementById("callbadges").innerHTML = badges.join(" ");
+
+  const parts = [];
+  if (c.failed) {
+    // The rejected arguments are the interesting half of a refusal: "go to
+    // level G I" against an engine that only teleports to visited rooms.
+    parts.push(`<div class="card"><h3>엔진이 거부한 호출 — 보드에 닿지 못했다</h3>
+      ${c.args ? `<div class="lineage">에이전트가 보낸 인자</div>
+        <pre class="code">${esc(JSON.stringify(c.args, null, 1))}</pre>` : ""}
+      <div class="lineage">엔진의 응답</div>
+      <pre class="code" style="color:var(--fail)">${esc(c.note || "(빈 응답)")}</pre></div>`);
+  } else if (c.note) {
+    parts.push(`<div class="card"><h3>결과</h3><pre class="code">${esc(c.note)}</pre></div>`);
+  }
+  if (c.py) {
+    const ch = c.py.changes || {};
+    const wc = [["생성", ch.created], ["수정", ch.modified], ["삭제", ch.deleted]]
+      .filter(([, list]) => (list || []).length)
+      .map(([label, list]) => `${label} ${list.map((f) => `<code>${esc(f)}</code>`).join(" ")}`);
+    parts.push(`<div class="grid2">
+      <div class="card"><h3>실행한 파이썬 (${c.py.code.length.toLocaleString()}자)</h3>
+        <pre class="code">${esc(c.py.code)}</pre></div>
+      <div class="card"><h3>결과 · exit ${c.py.exit} · cpu ${Math.round(c.py.cpuMs || 0)}ms</h3>
+        <pre class="code">${esc(c.py.stdout) || '<span class="muted">(출력 없음)</span>'}${
+          c.py.stderr ? `\n<span style="color:var(--fail)">${esc(c.py.stderr)}</span>` : ""}</pre>
+        ${wc.length ? `<div class="lineage">워크스페이스 파일: ${wc.join(" · ")}${
+          ch.truncated ? " · <span style=\"color:var(--fail)\">(목록 잘림)</span>" : ""}</div>` : ""}</div>
+    </div>`);
+  }
+  if (c.seq) {
+    const src = RUN.calls.filter((x) => x.i < c.i && x.py &&
+      (x.py.code || "").includes(c.seq.route || "route.json")).pop();
+    parts.push(`<div class="card"><h3>경로 일괄 실행</h3>
+      <div class="lineage">요청 ${c.seq.requested ?? "?"}수 · 실행 <b>${c.seq.completed ?? 0}</b>수
+        · route <code>${esc(c.seq.route || "-")}</code>
+        ${src ? `← 이 경로를 만든 코드: <a data-jump="${src.i}">python_exec #${src.i}</a>` : ""}</div>
+      ${c.seq.stoppedEarly ? `<div class="lineage" style="color:var(--fail)">중간에 멈춤 — ${esc(c.seq.stopReason)}</div>` : ""}
+      ${stepStrip(c)}
+      ${commandList(c)}
+    </div>`);
+  }
+  if (c.board) {
+    const m = c.obsMeta || {};
+    parts.push(`<div class="card"><h3>이 호출이 돌려준 관측 — 오른쪽 보드에 그대로 표시</h3>
+      <div class="lineage">방 ${esc(m.room)} · 시점 ${esc(m.view)} · yaw ${m.yaw}
+        · 💎 ${m.gems ?? "?"} · ${m.dead ? '<span style="color:var(--death)">사망 상태</span>' : "생존"}
+        · 방문한 방 ${(m.visited || []).length}개${
+          (m.visited || []).length ? ` — ${m.visited.map(esc).join(", ")}` : ""}</div></div>`);
+  }
+  // What the agent said and thought is not repeated here: it moved up to the
+  // narration bar, where it stays visible while the scrubber runs.
+  const box = document.getElementById("calldetail");
+  // A one-command call carries nothing this panel can add: the command and its
+  // outcome are already in the narration bar and on the board.
+  box.innerHTML = parts.join("") || `<div class="card muted">${c.actions.length
+    ? "명령 하나짜리 호출 — 무엇을 보냈고 어떻게 됐는지는 위 해설 줄과 보드에 있다."
+    : "이 호출에는 추가 기록이 없다."}</div>`;
+  box.querySelectorAll("[data-jump]").forEach((el) => {
+    el.onclick = () => { ci = Number(el.dataset.jump); ai = 0; render(); };
+  });
+  box.querySelectorAll("[data-sub]").forEach((el) => {
+    el.onclick = () => { ai = Number(el.dataset.sub); render(); };
+  });
+}
+
+// Which glyphs this run's boards actually use, grouped by palette color, so the
+// legend only explains characters the reader can really see.
+function renderBoardLegend() {
+  if (!RUN._legend) {
+    const used = new Set();
+    for (const b of RUN.boards) for (const ch of b) if (ch !== " " && ch !== "\n") used.add(ch);
+    for (const c of RUN.calls) if (c.board) for (const ch of c.board) if (ch !== " " && ch !== "\n") used.add(ch);
+    const groups = new Map();
+    for (const ch of used) {
+      const color = (RUN.palette || {})[ch] || "#8a90a0";
+      if (!groups.has(color)) groups.set(color, []);
+      groups.get(color).push(ch);
+    }
+    RUN._legend = [...groups]
+      .filter(([color]) => COLOR_NAMES[color])
+      .sort((a, b) => b[1].length - a[1].length)
+      .map(([color, glyphs]) => ({ color, glyphs: glyphs.sort().slice(0, 12).join(" ") }));
+  }
+  document.getElementById("boardlegend").innerHTML =
+    `<span class="muted" title="보드는 확대 렌더 — 한 타일이 가로 4글자 × 세로 여러 줄을 차지한다. 대·소문자, 숫자·기호는 같은 종류의 변형(높이 표현·개체 구분)이다. 색은 이 뷰어가 엔진 팔레트로 입힌 읽기 보조다: 에이전트가 받은 관측의 level 필드는 순수 텍스트이고 ascii_legend는 이 run 내내 비어 있었다.">글자 뜻 — <b>색은 읽기 보조, 에이전트는 글자만 봤다</b> (타일 하나 = 가로 4글자):</span>` +
+    RUN._legend.map(({ color, glyphs }) =>
+      `<span><i style="background:${color}"></i>${COLOR_NAMES[color]} <span class="glyphs">${esc(glyphs)}</span></span>`,
+    ).join("");
+}
+
+// The board a call was looking at, when the call itself did not act: its own
+// observation if it asked for one, else the most recent one anybody got.
+function lastBoardBefore(index) {
+  for (let i = index; i >= 0; i--) if (RUN.calls[i].board) return RUN.calls[i].board;
+  return "";
+}
+
+function renderScene() {
+  const a = actionForView();
+  const c = call();
+  const meta = document.getElementById("metaline");
+  if (!a) {
+    // Before the first action the world is still the level as parsed, so the
+    // scene shows the starting room rather than nothing at all.
+    const room = (RUN.actions[0] || {}).room;
+    if (room && room !== currentRoom) { currentRoom = room; buildTerrain(RUN.levels[room]); }
+    if (room) {
+      applyActors(RUN.levels[room].actors.map(
+        (x) => [x.type, x.x, x.y, x.elevation, x.removed ? 1 : 0]));
+    }
+    paintBoard(lastBoardBefore(ci), "아직 관측 전");
+    meta.innerHTML = badge("첫 액션 전 — 시작 상태", "b-meta") +
+      (c.board ? " " + badge("이 호출이 받은 관측", "b-obs") : "");
+    return;
+  }
+  if (a.room !== currentRoom) { currentRoom = a.room; buildTerrain(RUN.levels[a.room]); }
+  applyActors(a.actors);
+  syncCam();
+  // A pure-observation call shows exactly the board it returned; an acting one
+  // shows the board after the selected action.
+  paintBoard(c.board && !c.actions.length ? c.board : RUN.boards[a.board]);
+  const bits = [`액션 <b>${a.t + 1}</b> / ${RUN.summary.actions}`, `명령 <b>${esc(a.command)}</b>`,
+    `방 ${esc(a.room)}`, `시점 <b>${esc(viewOf(a) || "?")}</b> · yaw ${a.yaw}`, `💎 ${a.gems}`];
+  meta.innerHTML = bits.map((b) => `<span>${b}</span>`).join("") + " " +
+    (a.dead ? badge("사망 — " + (a.death || ""), "b-dead")
+      : a.moved ? badge("이동", "b-move") : badge("막힘", "b-block")) +
+    (a.pushes ? " " + badge(`블록 ${a.pushes}`, "b-meta") : "") +
+    (a.reward ? " " + badge(`+${a.reward.toFixed(2)}`, "b-move") : "") +
+    (c.board && !c.actions.length ? " " + badge("관측 호출", "b-obs") : "");
+}
+
+function render() {
+  const c = call();
+  slider.value = ci;
+  document.getElementById("calllabel").textContent =
+    `툴콜 ${ci + 1} / ${RUN.calls.length} · ${c.tool}`;
+  if (c.actions.length > 1) {
+    subWrap.style.display = "flex";
+    subSlider.max = c.actions.length - 1;
+    subSlider.value = Math.min(ai, c.actions.length - 1);
+    subLabel.textContent = `${Math.min(ai, c.actions.length - 1) + 1} / ${c.actions.length}`;
+  } else { subWrap.style.display = "none"; }
+  [...track.children].forEach((el, i) => el.classList.toggle("on", i === ci));
+  renderNarration();
+  renderScene();
+  renderDetail();
+  renderFiles();   // the code panel tracks the step, like the board does
+}
+
+// ---------- controls ----------
+function step(delta) {
+  const c = call();
+  if (delta > 0 && ai + 1 < c.actions.length) { ai++; }
+  else if (delta > 0 && ci + 1 < RUN.calls.length) { ci++; ai = 0; }
+  else if (delta < 0 && ai > 0) { ai--; }
+  else if (delta < 0 && ci > 0) { ci--; ai = Math.max(0, RUN.calls[ci].actions.length - 1); }
+  else return false;
+  render();
+  return true;
+}
+document.getElementById("next").onclick = () => step(1);
+document.getElementById("prev").onclick = () => step(-1);
+slider.oninput = () => { ci = Number(slider.value); ai = 0; render(); };
+subSlider.oninput = () => { ai = Number(subSlider.value); render(); };
+let timer = null;
+const playBtn = document.getElementById("play");
+playBtn.onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; playBtn.textContent = "▶ 재생"; return; }
+  playBtn.textContent = "⏸ 일시정지";
+  const tick = () => { if (!step(1)) { clearInterval(timer); timer = null; playBtn.textContent = "▶ 재생"; } };
+  timer = setInterval(tick, Number(document.getElementById("speed").value));
+};
+document.getElementById("speed").onchange = () => {
+  if (!timer) return;
+  clearInterval(timer);
+  timer = setInterval(() => { if (!step(1)) { clearInterval(timer); timer = null; playBtn.textContent = "▶ 재생"; } },
+    Number(document.getElementById("speed").value));
+};
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") step(1);
+  else if (e.key === "ArrowLeft") step(-1);
+});
+
+// ---------- the agent's own source files ----------
+// Everything it wrote into its python_exec scratch workspace, as it stood when
+// the run ended, with the calls that created or modified each file.
+let fileName = "";
+const fileTabs = document.getElementById("filetabs");
+const fileMeta = document.getElementById("filemeta");
+const fileBody = document.getElementById("filebody");
+const fileTitle = document.getElementById("filestitle");
+let filePinned = false;  // a clicked tab stops the panel from following the agent
+let fileView = "diff";   // "diff" = what this edit changed, "full" = the file as it stands
+
+function renderFiles() {
+  // Only files that exist at this step get a tab: a run writes its programs as
+  // it goes, and showing tabs for files it has not written yet would suggest a
+  // workspace it never had.
+  const present = (RUN.files || []).filter((f) => (f.history || []).some((h) => h.i <= ci));
+  if (!present.length) {
+    fileTitle.textContent = (RUN.files || []).length
+      ? `에이전트가 만든 파일 — 툴콜 #${ci} 시점에는 아직 하나도 없다`
+      : "에이전트가 만든 파일 (워크스페이스를 찾지 못했다)";
+    fileTabs.innerHTML = ""; fileMeta.textContent = ""; fileBody.textContent = "";
+    return;
+  }
+  // Follow the program, not the scratch data: `route.json` and the board dumps
+  // are rewritten far more often than any .py, and watching them flicker tells
+  // you nothing about how the agent was building its code.
+  let f = present.find((x) => x.name === fileName);
+  if (!f) {                       // never chosen, or scrubbed back before it existed
+    if (fileName) filePinned = false;
+    f = null;
+  }
+  if (!filePinned || !f) {
+    let best = null, bestTouch = -1, bestIsPy = false;
+    present.forEach((x) => {
+      const touch = lastTouch(x);
+      const isPy = x.name.endsWith(".py");
+      if (isPy !== bestIsPy ? isPy : touch > bestTouch) {
+        best = x; bestTouch = touch; bestIsPy = isPy;
+      }
+    });
+    f = best || present[0];
+  }
+  fileName = f.name;
+
+  fileTabs.innerHTML = "";
+  present.forEach((x) => {
+    const touched = (x.history || []).filter((h) => h.i <= ci).length;
+    const b = document.createElement("button");
+    b.textContent = x.name;
+    b.className = x.name === fileName ? "on" : "";
+    b.title = `이 시점까지 ${touched}번 손댐`;
+    b.onclick = () => { fileName = x.name; filePinned = true; renderFiles(); };
+    fileTabs.appendChild(b);
+  });
+
+  const past = (f.history || []).filter((h) => h.i <= ci);
+  const known = [...past].reverse().find((h) => h.text !== undefined);
+  const latest = past[past.length - 1];
+  const verb = latest.kind === "created" ? "생성" : latest.kind === "modified" ? "수정" : "삭제";
+
+  fileTitle.innerHTML =
+    `에이전트가 만든 파일 — <b>${esc(f.name)}</b>, 툴콜 #${ci} 시점 · ${past.length}번째 편집까지`;
+
+  const marks = past.map((h) =>
+    `<a data-jump="${h.i}"${h.i === latest.i ? ' style="color:#fff;font-weight:650"' : ""}>#${h.i}</a>`);
+  let note = "";
+  if (known && latest.text === undefined) {
+    note = ` · <span style="color:var(--seq)">이 편집의 결과 텍스트는 로그에 없다` +
+      `(${esc(latest.why || "")}) — 아래는 마지막으로 확인된 #${known.i} 시점 내용</span>`;
+  } else if (!known) {
+    note = ` · <span style="color:var(--seq)">내용이 실행 중 계산돼 중간 버전을 복원할 수 없다 — 아래는 run 종료 시점 최종본</span>`;
+  }
+  // What this edit changed: the two most recent versions we actually have text
+  // for. A file whose first version is here has no "before", and every line of
+  // it is new — which is what a first commit looks like anyway.
+  const versions = past.filter((h) => h.text !== undefined);
+  const after = versions[versions.length - 1];
+  const before = versions[versions.length - 2];
+  const diff = after ? lineDiff(before ? before.text : "", after.text) : null;
+  const plus = diff ? diff.filter((d) => d[0] === "add").length : 0;
+  const minus = diff ? diff.filter((d) => d[0] === "del").length : 0;
+
+  const toggle = diff
+    ? `<span id="fileview"><button data-view="diff" class="${fileView === "diff" ? "on" : ""}"` +
+      `>이 편집의 변경</button><button data-view="full" class="${fileView === "full" ? "on" : ""}"` +
+      `>파일 전체</button></span>`
+    : "";
+  const stat = diff && fileView === "diff"
+    ? ` · <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` +
+      (before ? ` (#${before.i} → #${after.i})` : " (첫 판)")
+    : "";
+  fileMeta.innerHTML = `python_exec ${marks.join(" → ")} (마지막 ${verb})${stat}${note}${toggle}`;
+
+  if (diff && fileView === "diff") {
+    fileBody.innerHTML = renderDiff(diff);
+  } else {
+    fileBody.textContent = known ? known.text : f.text;
+  }
+
+  fileMeta.querySelectorAll("[data-jump]").forEach((el) => {
+    el.onclick = () => { ci = Number(el.dataset.jump); ai = 0; render(); };
+  });
+  fileMeta.querySelectorAll("[data-view]").forEach((el) => {
+    el.onclick = () => { fileView = el.dataset.view; renderFiles(); };
+  });
+}
+
+// Line diff by longest common subsequence. The files here are a few hundred
+// lines, so the quadratic table is cheap; past the cap the panel says so rather
+// than freezing the page on a board dump someone pasted into a .json.
+const DIFF_LINE_CAP = 3000;
+
+function lineDiff(before, after) {
+  const a = before === "" ? [] : before.split("\n");
+  const b = after === "" ? [] : after.split("\n");
+  if (a.length > DIFF_LINE_CAP || b.length > DIFF_LINE_CAP) return null;
+  const n = a.length, m = b.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i][j] = a[i] === b[j]
+        ? lcs[i + 1][j + 1] + 1
+        : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { out.push(["ctx", a[i]]); i++; j++; }
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) { out.push(["del", a[i]]); i++; }
+    else { out.push(["add", b[j]]); j++; }
+  }
+  while (i < n) out.push(["del", a[i++]]);
+  while (j < m) out.push(["add", b[j++]]);
+  return out;
+}
+
+// Three lines of context either side, like a review page. Unchanged stretches
+// longer than that collapse, because a 400-line file with a two-line fix should
+// read as a two-line fix.
+const DIFF_CONTEXT = 3;
+
+function renderDiff(diff) {
+  if (!diff) return '<span class="d-skip">파일이 너무 커서 변경만 추려내지 못했다 — "파일 전체"로 본다</span>';
+  if (!diff.some((d) => d[0] !== "ctx")) {
+    return '<span class="d-skip">이 편집은 파일 내용을 바꾸지 않았다 (같은 내용을 다시 씀)</span>';
+  }
+  const keep = new Array(diff.length).fill(false);
+  diff.forEach(([kind], index) => {
+    if (kind === "ctx") return;
+    for (let k = index - DIFF_CONTEXT; k <= index + DIFF_CONTEXT; k++) {
+      if (k >= 0 && k < diff.length) keep[k] = true;
+    }
+  });
+  const rows = [];
+  let hidden = 0;
+  const flush = () => {
+    if (hidden) rows.push(`<span class="d-skip">    ⋯ 바뀌지 않은 ${hidden}줄</span>`);
+    hidden = 0;
+  };
+  diff.forEach(([kind, text], index) => {
+    if (!keep[index]) { hidden++; return; }
+    flush();
+    const mark = kind === "add" ? "+" : kind === "del" ? "−" : " ";
+    rows.push(`<span class="d-${kind}"><span class="mark">${mark}</span>${esc(text) || " "}</span>`);
+  });
+  flush();
+  return rows.join("");
+}
+
+function lastTouch(file) {
+  const past = (file.history || []).filter((h) => h.i <= ci);
+  return past.length ? past[past.length - 1].i : -1;
+}
+
+// Moments worth jumping to: the run's deaths, its room changes, and the calls
+// the engine refused. All three are read off data the viewer already has.
+function renderMarks() {
+  const marks = document.getElementById("marks");
+  marks.innerHTML = "";
+  const seen = new Set();
+  const put = (call, cls, label) => {
+    const key = `${call}:${cls}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const pin = document.createElement("b");
+    pin.className = cls;
+    pin.style.left = `${(call / Math.max(1, RUN.calls.length - 1)) * 100}%`;
+    pin.title = `${label} — 툴콜 #${call}`;
+    pin.onclick = () => { ci = call; ai = 0; render(); };
+    marks.appendChild(pin);
+  };
+  let room = null;
+  RUN.actions.forEach((a) => {
+    if (a.dead) put(a.call, "m-dead", "사망");
+    if (room !== null && a.room !== room) put(a.call, "m-room", `방 이동 → ${a.room}`);
+    room = a.room;
+  });
+  RUN.calls.forEach((c) => { if (c.failed) put(c.i, "m-fail", "엔진이 거부"); });
+}
+
+function renderStory() {
+  const rows = [];
+  RUN.calls.forEach((c) => (c.says || []).forEach((text) => {
+    rows.push(`<div><a data-jump="${c.i}">#${c.i}</a> ${esc(text)}</div>`);
+  }));
+  const story = document.getElementById("story");
+  story.innerHTML = rows.length ? rows.join("") : `<div class="muted">기록된 발언이 없다.</div>`;
+  story.querySelectorAll("[data-jump]").forEach((el) => {
+    el.onclick = () => { ci = Number(el.dataset.jump); ai = 0; render(); };
+  });
+}
+
+function renderStats() {
+  const c = RUN.cost || {};
+  const n = (v) => (v || 0).toLocaleString();
+  const minutes = c.firstCall && c.lastCall
+    ? Math.round((new Date(c.lastCall) - new Date(c.firstCall)) / 60000) : null;
+  const hit = c.inputTokens ? Math.round((c.cachedInputTokens / c.inputTokens) * 1000) / 10 : 0;
+  const rows = [
+    ["소요 시간", minutes === null ? "-" : `${Math.floor(minutes / 60)}시간 ${minutes % 60}분`],
+    ["input 토큰", `${n(c.inputTokens)} <span class="muted">(캐시 ${n(c.cachedInputTokens)} · 적중 ${hit}%)</span>`],
+    ["새로 태운 input", n((c.inputTokens || 0) - (c.cachedInputTokens || 0))],
+    ["output 토큰", `${n(c.outputTokens)} <span class="muted">(그중 사고 ${n(c.reasoningTokens)})</span>`],
+    ["툴 호출", `${RUN.calls.length}회 · 액션 ${RUN.summary.actions}개`],
+  ];
+  document.getElementById("stats").innerHTML =
+    rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("") +
+    `<span></span><span class="muted">에이전트 모드는 시작부터 끝까지 codex 턴 하나라, 호출별 토큰 내역은 존재하지 않는다.</span>`;
+}
+
+function loadRun(index) {
+  RUN = RUNS[index];
+  ci = 0; ai = 0; currentRoom = null; currentSig = null;
+  fileName = ""; filePinned = false;
+
+  slider.max = RUN.calls.length - 1;
+  // launch.txt is "$ argv … # would launch: <codex command> # with <prompt>: <text>".
+  // The instruction the agent read is what matters; the flag pile is evidence.
+  // launch.txt is "$ argv … # would launch: <codex command> # with <prompt>: <text>",
+  // and the dry run signs off with its own `# …` notes. Those are not the
+  // prompt: diffed against the codex rollout, dropping them makes the panel
+  // byte-identical to what the agent was actually sent.
+  const whole = RUN.prompt || "";
+  const cut = whole.indexOf("# with <prompt>:");
+  const body = cut >= 0 ? whole.slice(cut + "# with <prompt>:".length) : whole;
+  const lines = body.split("\n");
+  while (lines.length && (!lines[lines.length - 1].trim() || lines[lines.length - 1].startsWith("# "))) {
+    lines.pop();
+  }
+  document.getElementById("prompt").textContent = lines.join("\n").trim();
+  document.getElementById("argv").textContent = cut >= 0 ? whole.slice(0, cut).trim() : "";
+  [...document.getElementById("runswitch").children].forEach((b, i) =>
+    b.classList.toggle("active", i === index));
+  document.querySelectorAll("#intro [data-sum]").forEach((el) => {
+    el.textContent = RUN.summary[el.dataset.sum];
+  });
+  renderChips();
+  renderTrack();
+  renderMarks();
+  renderStory();
+  renderStats();
+  renderBoardLegend();
+  resize();
+  render();
+}
+const switcher = document.getElementById("runswitch");
+RUNS.forEach((run, i) => {
+  const b = document.createElement("button");
+  b.textContent = run.label;
+  b.onclick = () => loadRun(i);
+  switcher.appendChild(b);
+});
+loadRun(0);
+</script>
+</body>
+</html>
